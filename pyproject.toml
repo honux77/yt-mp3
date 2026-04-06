@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "yt-mp3"
+version = "0.1.0"
+description = "YouTube 영상/재생목록에서 오디오를 추출하는 데스크톱 앱"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "yt-dlp",
+    "mutagen",
+]
+
+[project.scripts]
+yt-mp3 = "yt_mp3:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["yt_mp3*"]

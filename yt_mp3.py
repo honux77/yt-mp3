@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import threading
 import os
+import glob as _glob
 import json
 import shutil
 import subprocess
@@ -24,7 +25,7 @@ STRINGS = {
         "browse": "찾아보기",
         "ffmpeg_path_label": "ffmpeg 경로 (비워두면 시스템 PATH 사용)",
         "ffmpeg_auto": "시스템 PATH에서 자동 설정됨",
-        "ffmpeg_missing_win": "ffmpeg 미설치. 설치: winget install Gyan.FFmpeg",
+        "ffmpeg_missing_win": "ffmpeg 미설치. ffmpeg.org/download.html 에서 다운로드하거나 명령 프롬프트에서 실행: %LOCALAPPDATA%\\Microsoft\\WindowsApps\\winget.exe install Gyan.FFmpeg",
         "ffmpeg_missing_mac": "ffmpeg 미설치. 설치: brew install ffmpeg",
         "ffmpeg_missing_linux": "ffmpeg 미설치. 설치: sudo apt install ffmpeg",
         "audio_format_label": "오디오 포맷",
@@ -103,7 +104,7 @@ STRINGS = {
         "browse": "Browse",
         "ffmpeg_path_label": "ffmpeg Path (leave empty to use system PATH)",
         "ffmpeg_auto": "Auto-detected from system PATH",
-        "ffmpeg_missing_win": "ffmpeg not installed. Install: winget install Gyan.FFmpeg",
+        "ffmpeg_missing_win": "ffmpeg not found. Download from ffmpeg.org/download.html or run in terminal: %LOCALAPPDATA%\\Microsoft\\WindowsApps\\winget.exe install Gyan.FFmpeg",
         "ffmpeg_missing_mac": "ffmpeg not installed. Install: brew install ffmpeg",
         "ffmpeg_missing_linux": "ffmpeg not installed. Install: sudo apt install ffmpeg",
         "audio_format_label": "Audio Format",
@@ -694,10 +695,52 @@ class YtMp3App:
         self._save_config()
         self.root.destroy()
 
+    @staticmethod
+    def _locate_ffmpeg():
+        """PATH 및 일반 설치 위치에서 ffmpeg 디렉토리를 찾아 반환한다."""
+        found = shutil.which("ffmpeg")
+        if found:
+            return os.path.dirname(found)
+
+        exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+
+        if sys.platform == "win32":
+            candidates = [
+                r"C:\Program Files\ffmpeg\bin",
+                r"C:\ffmpeg\bin",
+                r"C:\tools\ffmpeg\bin",
+                os.path.join(os.environ.get("ProgramFiles", ""), "ffmpeg", "bin"),
+                os.path.join(os.environ.get("USERPROFILE", ""), "scoop", "shims"),
+                os.path.join(os.environ.get("ProgramData", ""), "chocolatey", "bin"),
+            ]
+            # winget 설치 경로 탐색 (Gyan.FFmpeg 패키지)
+            winget_base = os.path.join(
+                os.environ.get("LOCALAPPDATA", ""),
+                "Microsoft", "WinGet", "Packages",
+            )
+            if os.path.isdir(winget_base):
+                for match in _glob.glob(
+                    os.path.join(winget_base, "Gyan.FFmpeg*", "**", "bin"),
+                    recursive=True,
+                ):
+                    candidates.append(match)
+        elif sys.platform == "darwin":
+            candidates = [
+                "/opt/homebrew/bin",  # Apple Silicon
+                "/usr/local/bin",     # Intel
+            ]
+        else:
+            candidates = ["/usr/bin", "/usr/local/bin"]
+
+        for d in candidates:
+            if d and os.path.isfile(os.path.join(d, exe)):
+                return d
+
+        return None
+
     def _check_ffmpeg_on_startup(self):
-        ffmpeg_loc = shutil.which("ffmpeg")
-        if ffmpeg_loc:
-            ffmpeg_dir = os.path.dirname(ffmpeg_loc)
+        ffmpeg_dir = self._locate_ffmpeg()
+        if ffmpeg_dir is not None:
             if not self.ffmpeg_path.get():
                 self.ffmpeg_path.set(ffmpeg_dir)
             self.ffmpeg_status.configure(
@@ -937,13 +980,11 @@ class YtMp3App:
         """ffmpeg 실행 가능 여부를 확인하고, 찾으면 경로를 반환한다."""
         custom = self.ffmpeg_path.get().strip()
         if custom:
-            candidate = os.path.join(custom, "ffmpeg.exe") if sys.platform == "win32" else os.path.join(custom, "ffmpeg")
-            if os.path.isfile(candidate):
+            exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+            if os.path.isfile(os.path.join(custom, exe)):
                 return custom
             return None
-        if shutil.which("ffmpeg"):
-            return ""
-        return None
+        return self._locate_ffmpeg()  # None이면 미발견
 
     def _log(self, msg):
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1179,7 +1220,11 @@ class YtMp3App:
                 self.root.after(0, self._show_overall, False)
 
 
-if __name__ == "__main__":
+def main():
     root = tk.Tk()
     YtMp3App(root)
     root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

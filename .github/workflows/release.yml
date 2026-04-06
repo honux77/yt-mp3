@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: yt-mp3-windows.exe
+          - os: macos-latest
+            artifact: yt-mp3-macos.zip
+          - os: ubuntu-latest
+            artifact: yt-mp3-linux
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y python3-tk
+
+      - name: Install Python dependencies
+        run: pip install pyinstaller -r requirements.txt
+
+      - name: Build
+        run: python build.py
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: mv dist/yt-mp3.exe dist/yt-mp3-windows.exe
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: zip -r dist/yt-mp3-macos.zip dist/yt-mp3.app
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: mv dist/yt-mp3 dist/yt-mp3-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

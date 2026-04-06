@@ -28,7 +28,19 @@ brew install ffmpeg
 sudo apt install ffmpeg
 ```
 
-## 설치 및 실행
+## 설치
+
+[**최신 릴리즈 다운로드**](https://github.com/honux77/yt-mp3/releases/latest)에서 OS에 맞는 파일을 받으세요.
+
+| OS | 파일 | 실행 방법 |
+|---|---|---|
+| Windows | `yt-mp3-windows.exe` | 더블클릭 |
+| macOS | `yt-mp3-macos.zip` | 압축 해제 후 앱 실행 |
+| Linux | `yt-mp3-linux` | `chmod +x yt-mp3-linux && ./yt-mp3-linux` |
+
+> **macOS 주의:** 처음 실행 시 보안 경고가 뜨면 `우클릭 → 열기`로 실행하세요.
+
+## 개발 환경 실행
 
 ```bash
 pip install -r requirements.txt
