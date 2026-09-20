@@ -30,9 +30,28 @@ sudo apt install ffmpeg
 
 ## 설치 및 실행
 
+### Windows / Linux
+
 ```bash
 pip install -r requirements.txt
 python yt_mp3.py
+```
+
+### macOS
+
+macOS 26 이상에서는 시스템 Python의 tkinter가 정상 동작하지 않을 수 있어, Homebrew Python으로 가상환경을 만들어 사용하는 것을 권장합니다.
+
+```bash
+brew install python-tk
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+이후에는 `run.sh`로 실행하면 가상환경이 자동으로 활성화됩니다.
+
+```bash
+./run.sh
 ```
 
 ## 빌드 (단일 실행 파일)
