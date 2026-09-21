@@ -58,6 +58,9 @@ STRINGS = {
         "done_title": "완료",
         "done_msg": "다운로드가 완료되었습니다.",
         "error_download": "❌ 오류: {error}",
+        "download_partial": "⚠️ 일부 실패: {ok}개 성공, {fail}개 실패",
+        "partial_title": "일부 실패",
+        "partial_msg": "{ok}/{total}개 항목을 다운로드했습니다. {fail}개 항목은 실패했습니다.\n로그를 확인해 주세요.",
         "log_saved": "로그 저장: {path}",
         "warn_no_dir_title": "알림",
         "warn_no_dir": "저장 경로가 존재하지 않습니다.",
@@ -137,6 +140,9 @@ STRINGS = {
         "done_title": "Done",
         "done_msg": "Download completed successfully.",
         "error_download": "❌ Error: {error}",
+        "download_partial": "⚠️ Partial failure: {ok} succeeded, {fail} failed",
+        "partial_title": "Partial Failure",
+        "partial_msg": "Downloaded {ok}/{total} items. {fail} item(s) failed.\nPlease check the log.",
         "log_saved": "Log saved: {path}",
         "warn_no_dir_title": "Notice",
         "warn_no_dir": "Save path does not exist.",
@@ -600,7 +606,7 @@ class PlaylistWindow:
 
     def _on_download(self):
         selected = [
-            entry.get("url") or entry.get("webpage_url") or entry.get("id")
+            entry.get("webpage_url") or entry.get("url") or entry.get("id")
             for entry, var in zip(self.entries, self.vars)
             if var.get()
         ]
@@ -1054,8 +1060,16 @@ class YtMp3App:
     def _extract_and_route(self, url, dest, fmt, ffmpeg_loc):
         """메타데이터를 추출하여 재생목록이면 서브 윈도우, 단일 영상이면 바로 다운로드."""
         try:
-            with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+            extract_opts = {
+                "quiet": True,
+                "no_warnings": True,
+                "ignoreerrors": True,
+                "extract_flat": "in_playlist",
+            }
+            with yt_dlp.YoutubeDL(extract_opts) as ydl:
                 info = ydl.extract_info(url, download=False)
+            if info is None:
+                raise ValueError("no video information could be extracted")
         except Exception as e:
             self.root.after(
                 0, self._log, self._t("error_extract", error=e)
@@ -1155,7 +1169,6 @@ class YtMp3App:
             "progress_hooks": [self._progress_hook],
             "writethumbnail": True,
             "noplaylist": True,
-            "ignoreerrors": True,
         }
 
         if ffmpeg_loc:
@@ -1181,6 +1194,7 @@ class YtMp3App:
             self.root.after(0, self._show_overall, True)
             self.root.after(0, self._update_overall, 0, total)
 
+        fail_count = 0
         try:
             self.root.after(
                 0, self._log, self._t("download_start", count=total)
@@ -1192,18 +1206,46 @@ class YtMp3App:
                         self.root.after(
                             0, self._log, f"--- ({i + 1}/{total}) ---"
                         )
-                    ydl.download([url])
+                    try:
+                        ydl.download([url])
+                    except Exception as e:
+                        fail_count += 1
+                        self.root.after(
+                            0, self._log, self._t("error_download", error=e)
+                        )
                     if is_multi:
                         self.root.after(
                             0, self._update_overall, i + 1, total
                         )
-            self.root.after(0, self._log, self._t("download_done"))
-            self.root.after(
-                0,
-                lambda: messagebox.showinfo(
-                    self._t("done_title"), self._t("done_msg")
-                ),
-            )
+            if fail_count:
+                ok_count = total - fail_count
+                self.root.after(
+                    0,
+                    self._log,
+                    self._t(
+                        "download_partial", ok=ok_count, fail=fail_count
+                    ),
+                )
+                self.root.after(
+                    0,
+                    lambda: messagebox.showwarning(
+                        self._t("partial_title"),
+                        self._t(
+                            "partial_msg",
+                            ok=ok_count,
+                            total=total,
+                            fail=fail_count,
+                        ),
+                    ),
+                )
+            else:
+                self.root.after(0, self._log, self._t("download_done"))
+                self.root.after(
+                    0,
+                    lambda: messagebox.showinfo(
+                        self._t("done_title"), self._t("done_msg")
+                    ),
+                )
         except Exception as e:
             self.root.after(
                 0, self._log, self._t("error_download", error=e)
