@@ -191,6 +191,14 @@ _LEGACY_FORMAT_MAP = {
 
 _LANG_NAMES = {"ko": "한국어", "en": "English"}
 
+# yt-dlp가 YouTube nsig(서명) 챌린지를 풀려면 JavaScript 런타임이 필요하다.
+# 기본값은 "deno"만 활성화되어 있어, node 등이 설치돼 있어도 사용하지 않아
+# 정상 오디오 포맷을 받지 못하고 레거시 포맷으로 폴백 → HTTP 403이 발생한다.
+# 지원되는 런타임을 모두 활성화해 두면 설치된 것 중 우선순위가 가장 높은
+# (deno > node > quickjs > bun) 런타임이 자동 선택된다. 설치되지 않은 런타임은
+# 무시되므로 함께 지정해도 안전하다.
+_JS_RUNTIMES = {"deno": {}, "node": {}, "quickjs": {}, "bun": {}}
+
 
 class MetadataWindow:
     """다운로드된 오디오 파일의 메타데이터를 편집하는 서브 윈도우."""
@@ -1065,6 +1073,7 @@ class YtMp3App:
                 "no_warnings": True,
                 "ignoreerrors": True,
                 "extract_flat": "in_playlist",
+                "js_runtimes": _JS_RUNTIMES,
             }
             with yt_dlp.YoutubeDL(extract_opts) as ydl:
                 info = ydl.extract_info(url, download=False)
@@ -1167,8 +1176,10 @@ class YtMp3App:
             "format": "bestaudio/best",
             "outtmpl": os.path.join(dest, "%(title)s.%(ext)s"),
             "progress_hooks": [self._progress_hook],
-            "writethumbnail": True,
+            # 썸네일/메타데이터 임베딩은 ffmpeg가 있어야 가능
+            "writethumbnail": bool(ffmpeg_loc),
             "noplaylist": True,
+            "js_runtimes": _JS_RUNTIMES,
         }
 
         if ffmpeg_loc:
@@ -1176,7 +1187,20 @@ class YtMp3App:
 
         if fmt["codec"] == "opus":
             ydl_opts["format"] = "bestaudio[acodec=opus]/bestaudio/best"
-            ydl_opts["postprocessors"] = metadata_pps
+            # YouTube는 opus 오디오를 .webm 컨테이너로 제공하는데,
+            # EmbedThumbnail은 webm을 지원하지 않아 후처리가 실패한다.
+            # ffmpeg가 있으면 .opus(ogg) 컨테이너로 리먹싱한다 — 코덱이
+            # 동일하면 재인코딩 없이 복사되므로 원본 품질이 그대로 유지된다.
+            if ffmpeg_loc:
+                ydl_opts["postprocessors"] = [
+                    {
+                        "key": "FFmpegExtractAudio",
+                        "preferredcodec": "opus",
+                        "preferredquality": "0",
+                    },
+                    *metadata_pps,
+                ]
+            # ffmpeg가 없으면 후처리 없이 원본 그대로 저장한다.
         else:
             ydl_opts["postprocessors"] = [
                 {
@@ -1199,24 +1223,28 @@ class YtMp3App:
             self.root.after(
                 0, self._log, self._t("download_start", count=total)
             )
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                for i, url in enumerate(urls):
-                    self.root.after(0, self._set_progress, 0)
-                    if is_multi:
-                        self.root.after(
-                            0, self._log, f"--- ({i + 1}/{total}) ---"
-                        )
-                    try:
+            for i, url in enumerate(urls):
+                self.root.after(0, self._set_progress, 0)
+                if is_multi:
+                    self.root.after(
+                        0, self._log, f"--- ({i + 1}/{total}) ---"
+                    )
+                try:
+                    # 영상마다 새 YoutubeDL 인스턴스를 생성한다. 하나의
+                    # 인스턴스를 여러 영상에 재사용하면 플레이어/서명(nsig)
+                    # 상태가 캐시되어 다운로드 URL이 무효화되고
+                    # HTTP 403 Forbidden이 발생한다.
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                         ydl.download([url])
-                    except Exception as e:
-                        fail_count += 1
-                        self.root.after(
-                            0, self._log, self._t("error_download", error=e)
-                        )
-                    if is_multi:
-                        self.root.after(
-                            0, self._update_overall, i + 1, total
-                        )
+                except Exception as e:
+                    fail_count += 1
+                    self.root.after(
+                        0, self._log, self._t("error_download", error=e)
+                    )
+                if is_multi:
+                    self.root.after(
+                        0, self._update_overall, i + 1, total
+                    )
             if fail_count:
                 ok_count = total - fail_count
                 self.root.after(

@@ -1,2 +1,4 @@
-yt-dlp
+# YouTube가 SABR/PO Token을 강제하면서 구버전 yt-dlp는 403으로 실패한다.
+# 최신 버전을 사용해야 정상 오디오 포맷(opus 251 등)을 받을 수 있다.
+yt-dlp>=2026.08.19
 mutagen
